@@ -25,18 +25,25 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
+          head_sha="$(git rev-parse HEAD)"
           if [ "$EVENT_NAME" = "pull_request" ]; then
             range="${PR_BASE}..${PR_HEAD}"
-          elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+          elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] && [ "$PUSH_BEFORE" != "$head_sha" ] && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
             range="${PUSH_BEFORE}..HEAD"
-          elif git rev-parse --verify origin/main >/dev/null 2>&1 && git merge-base origin/main HEAD >/dev/null 2>&1; then
-            range="$(git merge-base origin/main HEAD)..HEAD"
-          elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-            range="HEAD~1..HEAD"
           else
-            range="HEAD"
+            mb=""
+            if git rev-parse --verify origin/main >/dev/null 2>&1; then
+              mb="$(git merge-base origin/main HEAD 2>/dev/null || true)"
+            fi
+            if [ -n "$mb" ] && [ "$mb" != "$head_sha" ]; then
+              range="${mb}..HEAD"
+            elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              range="HEAD~1..HEAD"
+            else
+              range="HEAD"
+            fi
           fi
-          python3 .github/disclosure/scan.py --no-files --git-log "$range"
+          python3 .github/disclosure/scan.py --no-files --git-log="$range"
       - name: Pull request title, body and branch
         if: github.event_name == 'pull_request'
         env:
